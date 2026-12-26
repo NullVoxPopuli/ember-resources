@@ -29,6 +29,16 @@ There is a potential for a whole "usable system" here, piggy-backing off of the 
 
 ### `@use`
 
+With legacy decorators, use the examples below as they are.
+With standard decorators, add `accessor` to the property:
+
+```js
+class Demo extends Component {
+  @use accessor data = Clock;
+  @use(Clock) accessor time;
+}
+```
+
 
 #### "@use thisProperty = DefinedAsThis"
 

@@ -1,6 +1,3 @@
-// NOTE: https://2ality.com/2022/10/javascript-decorators.html#class-getter-decorators%2C-class-setter-decorators
-// (for spec decorators, when it comes time to implement those)
-//
 // @ts-ignore
 import { getValue } from '@glimmer/tracking/primitives/cache';
 import { assert } from '@ember/debug';
@@ -9,7 +6,13 @@ import { associateDestroyableChild } from '@ember/destroyable';
 import { invokeHelper } from '@ember/helper';
 
 import { ReadonlyCell } from './cell.ts';
+import { isStandardDecoratorContext } from './standard-decorators.ts';
 
+import type {
+  StandardAccessorDecorator,
+  StandardAccessorTarget,
+  StandardDecoratorContext,
+} from './standard-decorators.ts';
 import type {
   INTERNAL,
   InternalFunctionResourceConfig,
@@ -25,6 +28,28 @@ type NonInstanceType<K> = K extends InstanceType<any> ? object : K;
 type DecoratorKey<K> = K extends string | symbol ? K : never;
 
 /**
+ * With standard decorators, the property must be an `accessor`
+ *
+ * ```js
+ * import { resource, use } from 'ember-resources';
+ *
+ * const Clock = resource(() => 2);
+ *
+ * class MyClass {
+ *   @use accessor data = Clock;
+ * }
+ *
+ * (new MyClass()).data === 2
+ * ```
+ */
+export function use<Context extends { kind: string; addInitializer: unknown }>(
+  // TypeScript prefers an overload without `any`, and the full types have it
+  target: { get: unknown; set: unknown },
+  // Without this check, `use(this, x)` picks this overload when the type of `x` is `any`
+  context: Context & (0 extends 1 & Context ? never : unknown),
+): void;
+
+/**
  * The `@use(...)` decorator can be used to use a Resource in javascript classes
  *
  * ```js
@@ -36,8 +61,18 @@ type DecoratorKey<K> = K extends string | symbol ? K : never;
  *   @use(Clock) time;
  * }
  * ```
+ *
+ * With standard decorators, the property must be an `accessor`:
+ *
+ * ```js
+ * class Demo {
+ *   @use(Clock) accessor time;
+ * }
+ * ```
  */
-export function use<Value>(definition: Value | (() => Value)): PropertyDecorator;
+export function use<Value>(
+  definition: Value | (() => Value),
+): PropertyDecorator & StandardAccessorDecorator;
 
 /**
  * The `@use` decorator can be used to use a Resource in javascript classes
@@ -89,12 +124,17 @@ export function use(
     | Parameters<typeof initializerDecorator>
     | Parameters<typeof argumentToDecorator>
     | Parameters<typeof classContextLink>
+    | Parameters<typeof accessorDecorator>
 ) {
   if (args.length === 3) {
-    return initializerDecorator(...args);
+    return initializerDecorator(...(args as Parameters<typeof initializerDecorator>));
   }
 
   if (args.length === 2) {
+    if (isStandardDecoratorContext(args[1])) {
+      return accessorDecorator(args[0] as StandardAccessorTarget, args[1]);
+    }
+
     if (typeof args[1] !== 'string' && typeof args[1] !== 'symbol') {
       return classContextLink(args[0], args[1]);
     }
@@ -137,12 +177,18 @@ function classContextLink<Value>(
   });
 }
 
-function argumentToDecorator<Value>(definition: Value | (() => Value)): PropertyDecorator {
+function argumentToDecorator<Value>(
+  definition: Value | (() => Value),
+): PropertyDecorator & StandardAccessorDecorator {
   return (
-    _prototype: object,
-    key: string | symbol,
+    prototype: object,
+    key: string | symbol | StandardDecoratorContext,
     descriptor?: Stage1DecoratorDescriptor,
   ): void => {
+    if (isStandardDecoratorContext(key)) {
+      return accessorDecorator(prototype as StandardAccessorTarget, key, definition);
+    }
+
     // TS's types for decorators use the Stage2 implementation, even though Babel uses Stage 1
     if (!descriptor) return;
 
@@ -237,6 +283,41 @@ function descriptorGetter(initializer: unknown | (() => unknown)) {
       return getCurrentValue(value);
     },
   };
+}
+
+function accessorDecorator(
+  target: StandardAccessorTarget,
+  context: StandardDecoratorContext,
+  definition?: unknown,
+): void {
+  assert(
+    `With standard decorators, @use can only be used on an accessor. For example, ` +
+      `\`@use accessor ${String(context.name)} = Clock;\` or ` +
+      `\`@use(Clock) accessor ${String(context.name)};\``,
+    context.kind === 'accessor',
+  );
+
+  let { get } = descriptorGetter(
+    definition ??
+      function (this: object) {
+        let initial = target.get.call(this);
+
+        assert(
+          `@use may only be used on initialized properties. For example, ` +
+            `\`@use accessor foo = resource(() => { ... })\``,
+          initial,
+        );
+
+        return initial;
+      },
+  );
+
+  return {
+    get,
+    set() {
+      throw new Error(`Cannot set ${String(context.name)}, because @use manages its value.`);
+    },
+  } as unknown as void;
 }
 
 function initializerDecorator(

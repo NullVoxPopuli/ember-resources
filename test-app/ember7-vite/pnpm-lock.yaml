@@ -18,6 +18,9 @@ importers:
       '@babel/eslint-parser':
         specifier: ^7.29.7
         version: 7.29.7(@babel/core@7.29.7)(eslint@9.39.4(jiti@2.6.1))
+      '@babel/plugin-proposal-decorators':
+        specifier: ^7.29.0
+        version: 7.29.7(@babel/core@7.29.7)
       '@babel/plugin-transform-runtime':
         specifier: ^7.29.7
         version: 7.29.7(@babel/core@7.29.7)
