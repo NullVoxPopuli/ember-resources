@@ -47,6 +47,19 @@ export default {
     ...babelCompatSupport(),
   ],
 
+  /**
+   * These tests use standard decorators, and all other files use legacy decorators.
+   */
+  overrides: [
+    {
+      test: /standard-decorators-test\.ts$/,
+      plugins: [
+        ['module:decorator-transforms', false],
+        ['@babel/plugin-proposal-decorators', { version: '2023-11' }],
+      ],
+    },
+  ],
+
   generatorOpts: {
     compact: false,
   },
